@@ -1,0 +1,93 @@
+config {
+    type: "incremental",
+    uniqueKey: ["_id"],
+    dependencies: ["assertion_schedule_not_empty"],
+    bigquery: {
+      partitionBy: "DATE_TRUNC(date, MONTH)",
+      updatePartitionFilter: "date >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)"
+    },
+    schema: "dataset_gold",
+    tags: ["gold", "mongo", "schedule", "day"],
+    description: "Tabela de agendamento de pedidos.",
+    columns: {
+      _id: "ID do pedido",
+      date: "Datetime de agendamento do pedido",
+      value: "Valor do pedido",
+      is_now: "Pedido feito com menos de 1h de antecedência",
+      client_id: "ID do cliente",
+      professional_id: "ID da profissional que atendeu",
+      city: "Cidade",
+      canal: "Canal de atendimento"
+    }
+  }
+
+with 
+${ when(incremental(),
+`last_timestamp as ( 
+  SELECT MAX(last_timestamp) as last 
+  FROM ${self()} 
+  WHERE DATE(date) >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)),`) }
+
+
+--CAMADA SILVER: EXTRAÇÃO DE JSON E CAST DAS COLUNAS----------------------------------------
+
+  silver as (
+  SELECT     
+--Coluna de controle de ingestão
+  timestamp as last_timestamp,
+
+--Colunas para uso
+  id AS _id, 
+  ${ utils.json_datetime("date") } as date,
+  ${ utils.json_float("value") } as value,
+  ${ utils.json_bool("isNow") } as isNow,
+  ${ utils.json_string("client._id") } as client_id,
+  ${ utils.json_string("professional._id") } as professional_id,
+  ${ utils.json_string("city") } as city
+
+   from ${ref("bronze_mongo_schedule")}
+   ${ when(incremental(), 
+    `WHERE timestamp > (SELECT last FROM last_timestamp)`) }
+),
+
+--CAMADA GOLD: LIMPEZAS, TRANSFORMAÇÕES E ENRIQUECIMENTOS DOS DADOS------------------------------------------------
+
+gold AS (
+SELECT
+--Colunas de controle de ingestão
+  last_timestamp,
+  ROW_NUMBER() OVER (PARTITION BY _id ORDER BY last_timestamp DESC) as rn,
+
+--Colunas para uso
+  _id,
+  date,
+  isNow,
+  if(isNow = TRUE, value*1.2, value) as value,
+  client_id,
+  professional_id,
+  city
+
+FROM silver WHERE client_id not in ${ constants.client_filter }
+)
+
+
+-- CAMADA GOLD 2 - TIRAR POSSÍVEIS DUPLICATAS E REALIZAR TRANSFORMAÇÕES FINAIS ---------------------
+SELECT 
+  --Coluna de controle de ingestão
+  last_timestamp,
+
+--Colunas para uso
+  _id,
+  date,
+  value,
+  isNow as is_now,
+  client_id,
+  professional_id
+  city,
+  CASE 
+    WHEN city is NULL THEN 'Salão Físico'
+    ELSE 'Atendimento em casa'
+    END AS canal
+
+   FROM gold
+   WHERE rn = 1

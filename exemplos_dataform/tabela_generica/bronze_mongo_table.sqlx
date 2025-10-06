@@ -1,0 +1,6 @@
+config {
+  type: "declaration",
+  name: "bronze_mongo_table",
+  schema: "dataset_raw",
+  description: "Tabela bruta vinda do MongoDB atualizada diariamente, contendo dados de uma determinada tabela."
+}

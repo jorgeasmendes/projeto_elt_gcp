@@ -1,0 +1,5 @@
+# Descrição
+Os arquivos contidos nessa pasta exemplificam os arquivos .sqlx de cada tabela no Dataform. A camada bronze é apenas referenciada e contém os dados brutos. Eles são desdobrados e colocados nos tipos certos na camada Silver como uma view, e enriquecidos e materializados em uma tabela na camada Gold.
+Além disso, há um arquivo utils.js com as funções SQL armazenadas que são utilizadas em diversos momentos no pipeline. Assim, o código fica modularizado, facilitando sua manutenção.
+Coloquei também parte do código de nossa tabela fato 'schedule' que tem um processo mais complexo de elt, com atualização incremental e desduplicação. As camadas Silver e Gold foram mescladas nesse caso, para diminuir os custos de atualização dos dados.
+Os nomes de tabelas, colunas e suas transformações foram alterados e bastante simplificados, para garantir a segurança e confidencialidade dos dados da empresa. 

@@ -1,0 +1,12 @@
+config {
+  type: "assertion",
+  tags: ["gold","mongo", "day"],
+  name: "assertion_table_not_empty"
+}
+
+SELECT
+  COUNT(*) as row_count
+FROM
+  ${ref("bronze_mongo_table")}
+HAVING
+  COUNT(*) = 0

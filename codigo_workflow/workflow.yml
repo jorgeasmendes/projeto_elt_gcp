@@ -1,0 +1,106 @@
+main:
+  params: [args]
+  steps:
+    - set_variables:
+        assign:
+          - dataset: ${args.dataset}
+          - days_fresh: ${args.days_fresh}
+          - dataform_tag: ${args.dataform_tag}
+          - now: ${sys.now()}
+          - days_in_s: ${days_fresh * 24 * 60 * 60}
+          - days_ago: ${now - days_in_s}
+          - timestamp: ${time.format(now,"GMT")}
+          - filter_date: ${time.format(days_ago,"GMT")}
+          - job_name: "load-job-schedule-fresh"
+          - filter: ${"{\"date\":{\"$gte\":{\"$date\":\"" + filter_date + "\"}}}"}
+
+    - launch_dataflow:
+        call: http.post
+        args:
+          url: https://dataflow.googleapis.com/v1b3/projects/meu-projeto/locations/us-east4/flexTemplates:launch
+          auth:
+            type: OAuth2
+          body:
+            launchParameter:
+              jobName: ${job_name}
+              containerSpecGcsPath: gs://dataflow-templates/2025-08-12-00_RC00/flex/MongoDB_to_BigQuery
+              environment:
+                network: minha-rede
+                subnetwork: regions/us-east4/subnetworks/minha-subrede
+                serviceAccountEmail: conta_servico@projeto.iam.gserviceaccount.com
+                workerRegion: us-east4
+                machineType: n2-standard-4
+                stagingLocation: ${"gs://minha-pasta/schedule-fresh-" + timestamp + "/job_object"}
+                tempLocation: ${"gs://minha-pasta/schedule-fresh-" + timestamp + "/tmp"}
+                ipConfiguration: WORKER_IP_PRIVATE
+              parameters:
+                mongoDbUri: ${sys.get_env("MONGO_URI")}
+                database: "meudatabase"
+                collection: "schedule"
+                outputTableSpec: ${"projeto:" + dataset + ".bronze_mongo_schedule"}
+                userOption: "JSON"
+                javascriptDocumentTransformFunctionName: "fixJson"
+                javascriptDocumentTransformGcsPath: "gs://minha-pasta/fixJson.js"
+                filter: ${filter}
+        result: dataflow_response
+
+    - get_job_id:
+        assign:
+          - job_id: ${dataflow_response.body.job.id}
+
+    - check_dataflow_status:
+        call: http.get
+        args:
+          url: ${"https://dataflow.googleapis.com/v1b3/projects/projeto/locations/us-east4/jobs/" + job_id}
+          auth:
+            type: OAuth2
+        result: status_response
+
+    - evaluate_status:
+        switch:
+          - condition: ${status_response.body.currentState == "JOB_STATE_DONE"}
+            next: get_release_config
+          - condition: ${status_response.body.currentState == "JOB_STATE_FAILED"}
+            next: fail_workflow
+          - condition: ${status_response.body.currentState == "JOB_STATE_CANCELLED"}
+            next: fail_workflow
+          - condition: ${text.match_regex(status_response.body.currentState, "^JOB_STATE_")}
+            next: wait_30_seconds
+
+    - wait_30_seconds:
+        call: sys.sleep
+        args:
+          seconds: 30
+        next: check_dataflow_status
+
+    - fail_workflow:
+        raise: "Dataflow job failed or was cancelled."
+
+    - get_release_config:
+        call: http.get
+        args:
+          url: https://dataform.googleapis.com/v1/projects/projeto/locations/us-east4/repositories/meu-repositorio/releaseConfigs/production
+          auth:
+            type: OAuth2
+        result: release_config_response
+
+    - extract_compilation:
+        assign:
+          - latest_compilation: ${release_config_response.body.releaseCompilationResult}
+
+    - run_dataform:
+        call: http.post
+        args:
+          url: https://dataform.googleapis.com/v1/projects/projeto/locations/us-east4/repositories/meu-repositorio/workflowInvocations
+          auth:
+            type: OAuth2
+          body:
+            compilationResult: ${latest_compilation}
+            invocationConfig:
+              includedTags:
+                - ${dataform_tag}
+              serviceAccount: "conta-servico@projeto.iam.gserviceaccount.com"
+        result: dataform_response
+
+    - done:
+        return: ${"Executado com compilação de produção  " + latest_compilation}

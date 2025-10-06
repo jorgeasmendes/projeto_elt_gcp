@@ -1,0 +1,33 @@
+config { 
+    type: "table",
+    schema: "dataset_gold",
+    bigquery: {
+      partitionBy: "DATE_TRUNC(date, MONTH)",
+      clusterBy: ["local"]
+    },
+    tags: ["gold", "mongo", "day"],
+    description: "Tabela com dados de determinada tabela.",
+    columns: {
+      _id: "ID do registro",	
+      local: "Uma string sobre um determinado local",
+      date: "Um campo de data",	
+      createdAt: "Um campo com datetime de criação do registro",
+      active: "Um campo booleano que diz se o registro é válido",	
+      value: "Um campo com valor numérico float",	
+      tipo: "Um campo de enriquecimento, que informa o tipo de acordo com value",
+      last_category: "Um campo de enriquecimento, que extrai o último registro de um array",
+      categories: "Um array com nomes de categorias (strings)"
+    }
+}
+
+SELECT
+  _id,
+  local,
+  date,
+  createdAt,
+  active,
+  value,
+  if(value>100, 'Tipo Premium', 'Tipo Simples') AS tipo,
+  categories[SAFE_OFFSET(0)].name AS last_category,
+  categories as categories_array
+FROM ${ref("silver_mongo_table")}

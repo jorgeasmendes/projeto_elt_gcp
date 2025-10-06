@@ -1,0 +1,28 @@
+config { 
+    type: "view",
+    schema: "dataset_raw",
+    tags: ["silver", "mongo"],
+    description: "Tabela com dados de determinada tabela.",
+    columns: {
+      _id: "ID do registro",	
+      local: "Uma string sobre um determinado local",
+      date: "Um campo de data",	
+      createdAt: "Um campo com datetime de criação do registro",
+      active: "Um campo booleano que diz se o registro é válido",	
+      value: "Um campo com valor numérico float",	
+      categories: "Um array com nomes de categorias (strings)"
+    }
+}
+
+SELECT
+  id as _id,
+  ${utils.json_string("local")} as local,
+  ${utils.json_date("date")} as date,
+  ${utils.json_datetime("createdAt")} as createdAt,
+  ${utils.json_bool("active")} as active,
+  ${utils.json_float("value")} as value,
+  ARRAY(
+    SELECT AS STRUCT
+      JSON_EXTRACT_SCALAR(x, '$.name') AS name,
+    FROM UNNEST(JSON_EXTRACT_ARRAY(source_data, '$.categories')) AS x ) AS categories
+FROM ${ref("bronze_mongo_table")}
